@@ -1,0 +1,44 @@
+import mongoose from "mongoose";
+
+const customerSchema = new mongoose.Schema(
+  {
+    companyId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Company",
+      required: true,
+      index: true,
+    },
+
+    name: {
+      type: String,
+      required: [true, "Customer name is required"],
+      trim: true,
+    },
+
+    phone: { type: String, trim: true, default: "" },
+    email: { type: String, trim: true, lowercase: true, default: "" },
+    address: { type: String, trim: true, default: "" },
+    gstNumber: { type: String, trim: true, uppercase: true, default: "" },
+    notes: { type: String, trim: true, default: "" },
+
+    status: {
+      type: String,
+      enum: ["Active", "Inactive"],
+      default: "Active",
+    },
+
+    createdBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
+  },
+  { timestamps: true }
+);
+
+customerSchema.index({ companyId: 1, name: 1 });
+
+const Customer =
+  mongoose.models.Customer || mongoose.model("Customer", customerSchema);
+
+export default Customer;
