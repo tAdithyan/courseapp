@@ -76,6 +76,7 @@ app.use("/api/v1/sales", saleRoutes);
 app.use("/api/v1/stock", stockRoutes);
 app.use("/api/v1/inventory", inventoryRoutes);
 app.use("/api/v1/workshops", workshopRoutes);
+app.use("/api/v1/health", healthRoutes);
 // Root route
 app.get("/", (req, res) => {
   res.json({
