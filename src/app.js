@@ -36,12 +36,20 @@ const PORT = process.env.PORT || 5000;
 // Middleware
 app.use(helmet());
 
+// Local client addresses, plus the deployed client from CLIENT_URL.
+const allowedOrigins = [
+  "http://localhost:3000",
+  "http://localhost:3001",
+  "courseapp-clint-tvxg.vercel.app",
+  ...(process.env.CLIENT_URL || "")
+    .split(",")
+    .map((url) => url.trim())
+    .filter(Boolean),
+];
+
 app.use(
   cors({
-    origin: [
-      "http://localhost:3000",
-      "http://localhost:3001",
-    ],
+    origin: allowedOrigins,
     credentials: true,
   })
 );
