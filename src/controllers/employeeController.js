@@ -605,11 +605,13 @@ export const deleteEmployee = async (req, res) => {
 // GET /api/v1/employees/:id/attendance
 // ==========================================
 
+
 export const getEmployeeAttendance = async (req, res) => {
   try {
     const { id } = req.params;
     const { from, to } = req.query;
 
+    // Validate employee ID
     if (!mongoose.Types.ObjectId.isValid(id)) {
       return res.status(400).json({
         success: false,
@@ -617,6 +619,7 @@ export const getEmployeeAttendance = async (req, res) => {
       });
     }
 
+    // Find employee
     const employee = await Employee.findOne({
       _id: id,
       companyId: getCompanyId(req),
@@ -630,54 +633,114 @@ export const getEmployeeAttendance = async (req, res) => {
       });
     }
 
-    if (from && !isValidDate(String(from))) {
+    // Normalize date to YYYY-MM-DD
+    const normalizeDate = (value) => {
+      if (!value) return null;
+
+      const dateString = String(value).trim();
+
+      // Already in YYYY-MM-DD format
+      if (/^\d{4}-\d{2}-\d{2}$/.test(dateString)) {
+        const [year, month, day] = dateString.split("-").map(Number);
+
+        const date = new Date(Date.UTC(year, month - 1, day));
+
+        if (
+          date.getUTCFullYear() !== year ||
+          date.getUTCMonth() !== month - 1 ||
+          date.getUTCDate() !== day
+        ) {
+          return null;
+        }
+
+        return dateString;
+      }
+
+      // Support ISO date strings
+      const date = new Date(dateString);
+
+      if (Number.isNaN(date.getTime())) {
+        return null;
+      }
+
+      return date.toISOString().split("T")[0];
+    };
+
+    const normalizedFrom = from
+      ? normalizeDate(from)
+      : null;
+
+    const normalizedTo = to
+      ? normalizeDate(to)
+      : null;
+
+    // Validate from date
+    if (from && !normalizedFrom) {
       return res.status(400).json({
         success: false,
-        message: "Invalid from date. Use YYYY-MM-DD",
+        message: "Invalid from date. Use YYYY-MM-DD or ISO date format",
       });
     }
 
-    if (to && !isValidDate(String(to))) {
+    // Validate to date
+    if (to && !normalizedTo) {
       return res.status(400).json({
         success: false,
-        message: "Invalid to date. Use YYYY-MM-DD",
+        message: "Invalid to date. Use YYYY-MM-DD or ISO date format",
       });
     }
 
-    if (from && to && String(from) > String(to)) {
+    // Validate date range
+    if (
+      normalizedFrom &&
+      normalizedTo &&
+      normalizedFrom > normalizedTo
+    ) {
       return res.status(400).json({
         success: false,
         message: "From date cannot be after to date",
       });
     }
 
+    // Build attendance filter
     const filter = {
       companyId: getCompanyId(req),
       employeeId: id,
     };
 
-    if (from || to) {
+    if (normalizedFrom || normalizedTo) {
       filter.date = {};
 
-      if (from) filter.date.$gte = String(from);
-      if (to) filter.date.$lte = String(to);
+      if (normalizedFrom) {
+        filter.date.$gte = normalizedFrom;
+      }
+
+      if (normalizedTo) {
+        filter.date.$lte = normalizedTo;
+      }
     }
 
+    // Fetch attendance
     const attendance = await EmployeeAttendance.find(filter)
       .sort({ date: -1 })
       .lean();
 
+    // Calculate summary
     const summary = {
       total: attendance.length,
+
       present: attendance.filter(
         (item) => item.status === "Present"
       ).length,
+
       absent: attendance.filter(
         (item) => item.status === "Absent"
       ).length,
+
       late: attendance.filter(
         (item) => item.status === "Late"
       ).length,
+
       leave: attendance.filter(
         (item) => item.status === "Leave"
       ).length,
@@ -685,15 +748,18 @@ export const getEmployeeAttendance = async (req, res) => {
 
     return res.status(200).json({
       success: true,
+
       employee: {
         _id: employee._id,
         employeeCode: employee.employeeCode,
         name: employee.name,
       },
+
       summary,
       count: attendance.length,
       attendance,
     });
+
   } catch (error) {
     console.error("Get employee attendance error:", error);
 
@@ -703,6 +769,7 @@ export const getEmployeeAttendance = async (req, res) => {
     });
   }
 };
+
 
 // ==========================================
 // MARK / UPDATE EMPLOYEE ATTENDANCE
