@@ -77,20 +77,23 @@ const updateAttendence = async (req, res) => {
  const getAttendanceByCourseAndDateRange = async (req, res) => {
   try {
     const { courseId } = req.params;
-    const { from, to } = req.query;
+    const { from, to, date } = req.query;
 
-    if (!from || !to) {
+    const startDate = from || date;
+    const endDate = to || date;
+
+    if (!startDate || !endDate) {
       return res.status(400).json({
         success: false,
-        message: "Both from and to dates are required",
+        message: "Both from and to dates (or date) are required",
       });
     }
 
     const attendance = await Attendence.find({
       courseId,
       date: {
-        $gte: from,
-        $lte: to,
+        $gte: startDate,
+        $lte: endDate,
       },
     }).sort({ date: 1 });
 

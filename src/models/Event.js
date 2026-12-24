@@ -36,6 +36,13 @@ const eventSchema = new mongoose.Schema(
       default: "",
     },
 
+    assignedTo: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Employee",
+      default: null,
+      index: true,
+    },
+
     companyId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Company",

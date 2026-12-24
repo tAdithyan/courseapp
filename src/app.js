@@ -124,11 +124,13 @@ const startServer = async () => {
 
     await connectDB();
 
-    app.listen(PORT, () => {
+    // Listen on all interfaces so physical devices and emulators can reach the
+    // server over the local network (not just localhost / 127.0.0.1).
+    app.listen(PORT, "0.0.0.0", () => {
       console.log("----------------------------------");
       console.log("COURSE MANAGEMENT API");
       console.log("----------------------------------");
-      console.log(`Server: http://localhost:${PORT}`);
+      console.log(`Server: http://0.0.0.0:${PORT}  (all interfaces)`);
       console.log(`Environment: ${process.env.NODE_ENV}`);
       console.log("----------------------------------");
     });

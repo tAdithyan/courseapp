@@ -1,5 +1,12 @@
 import {
-    getStudents, CreateStudent, updateStudent, deleteStudent, getStudentById,getCoursesByStudentId,removeStudentFromCourse
+    getStudents,
+    CreateStudent,
+    updateStudent,
+    deleteStudent,
+    getStudentById,
+    getCoursesByStudentId,
+    removeStudentFromCourse,
+    updateCourseCompletion,
 } from "../controllers/studentController.js";
 
 import express from "express";
@@ -15,5 +22,6 @@ router.use(protect);
 router.route("/").get(getStudents).post(CreateStudent);
 router.route("/:id").get(getStudentById).put(updateStudent).delete(deleteStudent);
 router.route("/:id/courses").get(getCoursesByStudentId);
-router.delete( "/:courseId/:studentId", removeStudentFromCourse );
+router.put("/:studentId/courses/:courseId/completion", updateCourseCompletion);
+router.delete("/:courseId/:studentId", removeStudentFromCourse);
 export default router;

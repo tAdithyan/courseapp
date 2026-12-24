@@ -101,7 +101,13 @@ export const createEvent = async (req, res) => {
       category,
       description,
       location,
+      assignedTo,
     } = req.body;
+
+    const assignedAgentId =
+      assignedTo && mongoose.Types.ObjectId.isValid(assignedTo)
+        ? assignedTo
+        : null;
 
     const event = await Event.create({
       title: title.trim(),
@@ -110,6 +116,7 @@ export const createEvent = async (req, res) => {
       category: category || "Other",
       description: description || "",
       location: location || "",
+      assignedTo: assignedAgentId,
 
       // Company ID comes from authenticated token
       companyId,
@@ -117,10 +124,14 @@ export const createEvent = async (req, res) => {
       createdBy: req.user?._id || null,
     });
 
+    const populated = await Event.findById(event._id)
+      .populate("assignedTo", "name employeeCode role designation")
+      .lean();
+
     return res.status(201).json({
       success: true,
       message: "Event created successfully",
-      event,
+      event: populated || event,
     });
 
   } catch (error) {
@@ -197,6 +208,7 @@ export const getEvents = async (req, res) => {
     }
 
     const events = await Event.find(filter)
+      .populate("assignedTo", "name employeeCode role designation")
       .sort({ date: 1, time: 1 })
       .lean();
 
@@ -245,7 +257,9 @@ export const getEventById = async (req, res) => {
     const event = await Event.findOne({
       _id: id,
       companyId,
-    }).lean();
+    })
+      .populate("assignedTo", "name employeeCode role designation")
+      .lean();
 
     if (!event) {
       return res.status(404).json({
@@ -302,13 +316,22 @@ export const updateEvent = async (req, res) => {
       "category",
       "description",
       "location",
+      "assignedTo",
     ];
 
     const updates = {};
 
     for (const field of allowedFields) {
       if (req.body[field] !== undefined) {
-        updates[field] = req.body[field];
+        if (field === "assignedTo") {
+          updates.assignedTo =
+            req.body.assignedTo &&
+            mongoose.Types.ObjectId.isValid(req.body.assignedTo)
+              ? req.body.assignedTo
+              : null;
+        } else {
+          updates[field] = req.body[field];
+        }
       }
     }
 
@@ -362,7 +385,7 @@ export const updateEvent = async (req, res) => {
         new: true,
         runValidators: true,
       }
-    );
+    ).populate("assignedTo", "name employeeCode role designation");
 
     return res.status(200).json({
       success: true,

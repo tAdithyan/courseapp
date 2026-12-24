@@ -1,9 +1,12 @@
 
 import mongoose from "mongoose";
 import School from "../models/School.js";
+import Student from "../models/Student.js";
+import Course from "../models/Course.js";
 import DailyTopic from "../models/DailyTopic.js";
 import Employee from "../models/Employee.js";
 import { recordVisitFromDailyTopic } from "./schoolVisitController.js";
+import { generateNextStudentCode } from "./studentController.js";
 
 const isValidId = (id) => mongoose.Types.ObjectId.isValid(id);
 
@@ -166,6 +169,26 @@ export const getAllSchools = async (req, res) => {
       createdAt: -1,
     });
 
+    const allStudentIds = schools.flatMap((school) =>
+      (school.classes || []).flatMap((c) =>
+        (c.students || []).map((entry) => entry.studentId)
+      )
+    );
+
+    const enrolledStudents = allStudentIds.length
+      ? await Student.find({
+          _id: { $in: allStudentIds },
+          companyId,
+          isDeleted: false,
+        })
+          .select("installments")
+          .lean()
+      : [];
+
+    const studentInstMap = new Map(
+      enrolledStudents.map((s) => [String(s._id), s.installments || []])
+    );
+
     const result = schools.map((school) => {
       const data = school.toObject();
 
@@ -181,13 +204,27 @@ export const getAllSchools = async (req, res) => {
         0
       );
       const collectedInstallmentPayments = school.classes.reduce(
-        (total, classItem) =>
-          total +
-          (classItem.installments || []).reduce(
+        (total, classItem) => {
+          const classLevelPaid = (classItem.installments || []).reduce(
             (classTotal, installment) =>
               classTotal + Number(installment.paidAmount || 0),
             0
-          ),
+          );
+          const effectiveCourseId = String(classItem.courseId || classItem._id);
+          const studentLevelPaid = (classItem.students || []).reduce(
+            (stuSum, entry) => {
+              const insts = studentInstMap.get(String(entry.studentId)) || [];
+              return (
+                stuSum +
+                insts
+                  .filter((i) => String(i.courseId) === effectiveCourseId)
+                  .reduce((iSum, i) => iSum + Number(i.paidAmount || 0), 0)
+              );
+            },
+            0
+          );
+          return total + classLevelPaid + studentLevelPaid;
+        },
         0
       );
 
@@ -1710,23 +1747,61 @@ export const getClassFees = async (req, res) => {
     const school = classItem[0];
     const classData = school.classes;
 
-    const installments = classData.installments || [];
+    const classInstallments = (classData.installments || []).map((item) => ({
+      ...item,
+    }));
+
+    const studentIds = (classData.students || []).map(
+      (entry) => entry.studentId
+    );
+    const effectiveCourseId = String(classData.courseId || classData._id);
+
+    const classStudents = studentIds.length
+      ? await Student.find({
+          _id: { $in: studentIds },
+          companyId: school.companyId,
+          isDeleted: false,
+        })
+          .select("name studentCode courseFee installments")
+          .lean()
+      : [];
+
+    const studentCourseFees = classStudents.reduce(
+      (sum, stu) => sum + Number(stu.courseFee || 0),
+      0
+    );
+
+    const studentInstallments = classStudents.flatMap((stu) =>
+      (stu.installments || [])
+        .filter((inst) => String(inst.courseId) === effectiveCourseId)
+        .map((inst) => ({
+          ...inst,
+          studentId: stu._id,
+          studentName: stu.name,
+          studentCode: stu.studentCode,
+        }))
+    );
+
+    const installments = [...classInstallments, ...studentInstallments].sort(
+      (a, b) =>
+        new Date(b.paidDate || b.dueDate || 0).getTime() -
+        new Date(a.paidDate || a.dueDate || 0).getTime()
+    );
+
+    const coursefee =
+      studentCourseFees > 0 ? studentCourseFees : Number(classData.coursefee || 0);
 
     const totalInstallmentAmount = installments.reduce(
-      (sum, item) => sum + (item.amount || 0),
+      (sum, item) => sum + Number(item.amount || 0),
       0
     );
 
     const totalPaid = installments.reduce(
-      (sum, item) => sum + (item.paidAmount || 0),
+      (sum, item) => sum + Number(item.paidAmount || 0),
       0
     );
 
-    const totalBalance = installments.reduce(
-      (sum, item) =>
-        sum + Math.max(0, (item.amount || 0) - (item.paidAmount || 0)),
-      0
-    );
+    const totalBalance = Math.max(0, coursefee - totalPaid);
 
     return res.status(200).json({
       success: true,
@@ -1736,12 +1811,387 @@ export const getClassFees = async (req, res) => {
         classId: classData._id,
         className: classData.className,
         section: classData.section,
-        coursefee: classData.coursefee || 0,
+        coursefee,
         installments,
         totalInstallmentAmount,
         totalPaid,
         totalBalance,
       },
+    });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+  }
+};
+
+// =====================================================
+// SCHOOL CLASS STUDENT CRUD (ADD, LIST, EDIT, DELETE)
+// =====================================================
+
+export const getClassStudents = async (req, res) => {
+  try {
+    const companyId = getCompanyId(req);
+    const { schoolId, classId } = req.params;
+
+    const school = await getSchool(schoolId, companyId);
+    if (!school) {
+      return res.status(404).json({ success: false, message: "School not found" });
+    }
+
+    const classData = getClass(school, classId);
+    if (!classData) {
+      return res.status(404).json({ success: false, message: "Class not found" });
+    }
+
+    const studentIds = (classData.students || []).map((entry) => entry.studentId);
+    const students = await Student.find({
+      _id: { $in: studentIds },
+      companyId,
+      isDeleted: false,
+    }).sort({ name: 1 });
+
+    return res.status(200).json({
+      success: true,
+      schoolId: school._id,
+      classId: classData._id,
+      className: classData.className,
+      courseId: classData.courseId || null,
+      students,
+    });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+  }
+};
+
+export const addOrCreateClassStudent = async (req, res) => {
+  try {
+    const companyId = getCompanyId(req);
+    const userId = req.user?._id;
+    const { schoolId, classId } = req.params;
+
+    if (!companyId || !userId) {
+      return res.status(401).json({
+        success: false,
+        message: "Authentication information missing",
+      });
+    }
+
+    const school = await getSchool(schoolId, companyId);
+    if (!school) {
+      return res.status(404).json({ success: false, message: "School not found" });
+    }
+
+    const classData = getClass(school, classId);
+    if (!classData) {
+      return res.status(404).json({ success: false, message: "Class not found" });
+    }
+
+    const { studentId } = req.body;
+
+    // Mode 1: Enroll an existing student into this school class
+    if (studentId) {
+      if (!isValidId(studentId)) {
+        return res.status(400).json({ success: false, message: "Invalid student id" });
+      }
+
+      const existingStudent = await Student.findOne({
+        _id: studentId,
+        companyId,
+        isDeleted: false,
+      });
+
+      if (!existingStudent) {
+        return res.status(404).json({ success: false, message: "Student not found" });
+      }
+
+      const alreadyInClass = classData.students.some(
+        (entry) => String(entry.studentId) === String(existingStudent._id)
+      );
+
+      if (!alreadyInClass) {
+        classData.students.push({ studentId: existingStudent._id });
+        classData.studentCount = classData.students.length;
+        await school.save();
+      }
+
+      if (!existingStudent.schoolId) {
+        existingStudent.schoolId = school._id;
+        existingStudent.classId = classData._id;
+        existingStudent.schoolName = existingStudent.schoolName || school.schoolName;
+        existingStudent.studentType = "SCHOOL";
+        await existingStudent.save();
+      }
+
+      if (classData.courseId) {
+        await Course.updateOne(
+          { _id: classData.courseId, companyId },
+          { $addToSet: { students: existingStudent._id } }
+        );
+      }
+
+      return res.status(200).json({
+        success: true,
+        message: alreadyInClass
+          ? "Student is already enrolled in this class"
+          : "Student added to class successfully",
+        student: existingStudent,
+      });
+    }
+
+    // Mode 2: Create a new school student and enroll into this class (and linked course)
+    const {
+      studentCode: rawStudentCode,
+      name,
+      email,
+      phone,
+      guardianName,
+      guardianPhone,
+      courseName,
+      courseFee,
+      admissionDate,
+      status,
+      address,
+    } = req.body;
+
+    if (!name?.trim()) {
+      return res.status(400).json({
+        success: false,
+        message: "Student name is required",
+      });
+    }
+
+    const studentCode =
+      rawStudentCode?.trim() || (await generateNextStudentCode(companyId));
+
+    let resolvedCourseName = courseName?.trim() || "";
+    let resolvedCourseFee = Number(courseFee || 0);
+    if (classData.courseId) {
+      const linkedCourse = await Course.findOne({
+        _id: classData.courseId,
+        companyId,
+      })
+        .select("title price")
+        .lean();
+      if (!resolvedCourseName && linkedCourse?.title) {
+        resolvedCourseName = linkedCourse.title;
+      }
+      if (!courseFee && linkedCourse?.price) {
+        resolvedCourseFee = Number(linkedCourse.price);
+      }
+    }
+
+    const student = await Student.create({
+      companyId,
+      studentCode,
+      name: name.trim(),
+      email,
+      phone,
+      guardianName,
+      guardianPhone,
+      schoolName: school.schoolName,
+      studentType: "SCHOOL",
+      schoolId: school._id,
+      classId: classData._id,
+      courseName: resolvedCourseName,
+      courseFee: Number.isFinite(resolvedCourseFee) && resolvedCourseFee >= 0 ? resolvedCourseFee : 0,
+      admissionDate,
+      status,
+      address,
+      createdBy: userId,
+    });
+
+    classData.students.push({ studentId: student._id });
+    classData.studentCount = classData.students.length;
+    await school.save();
+
+    if (classData.courseId) {
+      await Course.updateOne(
+        { _id: classData.courseId, companyId },
+        { $addToSet: { students: student._id } }
+      );
+    }
+
+    return res.status(201).json({
+      success: true,
+      message: "Student created and added to class successfully",
+      student,
+    });
+  } catch (error) {
+    return res.status(400).json({
+      success: false,
+      message:
+        error.code === 11000
+          ? "Student code already exists. Please try again."
+          : error.message,
+    });
+  }
+};
+
+export const updateClassStudent = async (req, res) => {
+  try {
+    const companyId = getCompanyId(req);
+    const { schoolId, classId, studentId } = req.params;
+
+    if (!isValidId(studentId)) {
+      return res.status(400).json({ success: false, message: "Invalid student id" });
+    }
+
+    const school = await getSchool(schoolId, companyId);
+    if (!school) {
+      return res.status(404).json({ success: false, message: "School not found" });
+    }
+
+    const classData = getClass(school, classId);
+    if (!classData) {
+      return res.status(404).json({ success: false, message: "Class not found" });
+    }
+
+    const inClass = classData.students.some(
+      (entry) => String(entry.studentId) === String(studentId)
+    );
+    if (!inClass) {
+      return res.status(404).json({
+        success: false,
+        message: "Student is not enrolled in this class",
+      });
+    }
+
+    const {
+      studentCode,
+      name,
+      email,
+      phone,
+      guardianName,
+      guardianPhone,
+      schoolName,
+      courseName,
+      courseFee,
+      admissionDate,
+      status,
+      address,
+    } = req.body;
+
+    const updates = {
+      updatedBy: req.user?._id,
+    };
+
+    if (name !== undefined) updates.name = name;
+    if (email !== undefined) updates.email = email;
+    if (phone !== undefined) updates.phone = phone;
+    if (guardianName !== undefined) updates.guardianName = guardianName;
+    if (guardianPhone !== undefined) updates.guardianPhone = guardianPhone;
+    if (schoolName !== undefined) updates.schoolName = schoolName;
+    if (courseName !== undefined) updates.courseName = courseName;
+    if (courseFee !== undefined) {
+      const feeNum = Number(courseFee);
+      if (Number.isFinite(feeNum) && feeNum >= 0) updates.courseFee = feeNum;
+    }
+    if (admissionDate !== undefined) updates.admissionDate = admissionDate;
+    if (status !== undefined) updates.status = status;
+    if (address !== undefined) updates.address = address;
+
+    if (studentCode !== undefined && String(studentCode).trim()) {
+      updates.studentCode = String(studentCode).trim();
+    }
+
+    const student = await Student.findOneAndUpdate(
+      { _id: studentId, companyId, isDeleted: false },
+      updates,
+      { new: true }
+    );
+
+    if (!student) {
+      return res.status(404).json({ success: false, message: "Student not found" });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: "Student updated successfully",
+      student,
+    });
+  } catch (error) {
+    return res.status(400).json({
+      success: false,
+      message:
+        error.code === 11000
+          ? "Student code already exists."
+          : error.message,
+    });
+  }
+};
+
+export const removeOrDeleteClassStudent = async (req, res) => {
+  try {
+    const companyId = getCompanyId(req);
+    const { schoolId, classId, studentId } = req.params;
+    const shouldDeleteStudent =
+      req.query.deleteStudent === "true" || req.body?.deleteStudent === true;
+
+    if (!isValidId(studentId)) {
+      return res.status(400).json({ success: false, message: "Invalid student id" });
+    }
+
+    const school = await getSchool(schoolId, companyId);
+    if (!school) {
+      return res.status(404).json({ success: false, message: "School not found" });
+    }
+
+    const classData = getClass(school, classId);
+    if (!classData) {
+      return res.status(404).json({ success: false, message: "Class not found" });
+    }
+
+    const inClass = classData.students.some(
+      (entry) => String(entry.studentId) === String(studentId)
+    );
+    if (!inClass) {
+      return res.status(400).json({
+        success: false,
+        message: "Student is not enrolled in this class",
+      });
+    }
+
+    classData.students = classData.students.filter(
+      (entry) => String(entry.studentId) !== String(studentId)
+    );
+    classData.studentCount = classData.students.length;
+    await school.save();
+
+    if (shouldDeleteStudent) {
+      await Student.findOneAndUpdate(
+        { _id: studentId, companyId, isDeleted: false },
+        { isDeleted: true, updatedBy: req.user?._id }
+      );
+      await Course.updateMany(
+        { companyId, students: studentId },
+        { $pull: { students: studentId } }
+      );
+      await School.updateMany(
+        { companyId, "classes.students.studentId": studentId },
+        { $pull: { "classes.$[].students": { studentId } } }
+      );
+
+      return res.status(200).json({
+        success: true,
+        message: "Student deleted successfully",
+      });
+    }
+
+    if (classData.courseId) {
+      await Course.updateOne(
+        { _id: classData.courseId, companyId },
+        { $pull: { students: studentId } }
+      );
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: "Student removed from class successfully",
     });
   } catch (error) {
     return res.status(500).json({

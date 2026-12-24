@@ -15,6 +15,11 @@ import {
   updateSchoolClass,
   deleteSchoolClass,
 
+  getClassStudents,
+  addOrCreateClassStudent,
+  updateClassStudent,
+  removeOrDeleteClassStudent,
+
   addSchoolFee,
   getSchoolFees,
   updateSchoolFee,
@@ -62,6 +67,15 @@ router.get("/:schoolId/classes", getSchoolClasses);
 
 router.put("/:schoolId/classes/:classId", updateSchoolClass);
 router.delete("/:schoolId/classes/:classId", deleteSchoolClass);
+
+// ========================================
+// CLASS STUDENT ROUTES
+// ========================================
+
+router.get("/:schoolId/classes/:classId/students", getClassStudents);
+router.post("/:schoolId/classes/:classId/students", addOrCreateClassStudent);
+router.put("/:schoolId/classes/:classId/students/:studentId", updateClassStudent);
+router.delete("/:schoolId/classes/:classId/students/:studentId", removeOrDeleteClassStudent);
 
 // ========================================
 // FEE COLLECTION ROUTES

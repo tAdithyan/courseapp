@@ -126,6 +126,37 @@ const studentSchema = new mongoose.Schema(
       default: "",
     },
 
+    studentType: {
+      type: String,
+      enum: ["COMPANY", "SCHOOL"],
+      default: "COMPANY",
+      index: true,
+    },
+
+    schoolId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "School",
+      default: null,
+      index: true,
+    },
+
+    classId: {
+      type: mongoose.Schema.Types.ObjectId,
+      default: null,
+    },
+
+    courseName: {
+      type: String,
+      trim: true,
+      default: "",
+    },
+
+    courseFee: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+
     admissionDate: {
       type: String,
       default: "",
@@ -147,6 +178,30 @@ const studentSchema = new mongoose.Schema(
     // -----------------------------
     installments: {
       type: [installmentSchema],
+      default: [],
+    },
+
+    // -----------------------------
+    // PER-COURSE COMPLETION DATES
+    // -----------------------------
+    courseProgress: {
+      type: [
+        {
+          courseId: {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: "Course",
+            required: true,
+          },
+          expectedCompletionDate: {
+            type: String,
+            default: null,
+          },
+          completedDate: {
+            type: String,
+            default: null,
+          },
+        },
+      ],
       default: [],
     },
 

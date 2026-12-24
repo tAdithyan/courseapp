@@ -75,6 +75,19 @@ const installmentSchema = new mongoose.Schema(
   }
 );
 
+
+
+const classStudentSchema = new mongoose.Schema(
+  {
+    studentId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Student",
+      required: true,
+    },
+  },
+  { timestamps: true },
+);
+
 const classSchema = new mongoose.Schema(
   {
     className: {
@@ -88,17 +101,12 @@ const classSchema = new mongoose.Schema(
       trim: true,
       default: "",
     },
+    students: {
+    type: [classStudentSchema],
+      default: [],
 
-    studentCount: {
-      type: Number,
-      default: 0,
-      min: 0,
     },
-    coursefee: {
-      type: Number,
-      default: 0,
-      min: 0,
-    },
+    
     courseId: {
       type: mongoose.Schema.Types.ObjectId,
       default: null,
@@ -137,6 +145,10 @@ const classSchema = new mongoose.Schema(
   },
   { timestamps: true },
 );
+
+
+
+
 
 const feeCollectionSchema = new mongoose.Schema(
   {

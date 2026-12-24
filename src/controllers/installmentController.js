@@ -3,8 +3,9 @@
 
 
 
+import mongoose from "mongoose";
 import Student from "../models/Student.js";
-import Course from'../models/Course.js'
+import Course from "../models/Course.js";
 const getCompanyId = (req) => {
   return req.companyId || req.company?._id;
 };
@@ -36,16 +37,9 @@ export const addInstallment = async (req, res) => {
     console.log("body:", req.body);
 
 
-    const course = Course.findById(courseId)
-    const coursefee = course.price;
-
-
-    if(amount > coursefee ){
-        return res.status(400).json({
-        message:
-          "Enterd amount should be less than Coursefee",
-      }); 
-    }
+    const course = mongoose.Types.ObjectId.isValid(courseId)
+      ? await Course.findById(courseId)
+      : null;
 
     if (
       !courseId ||
@@ -71,12 +65,26 @@ export const addInstallment = async (req, res) => {
       });
     }
 
+    const coursefee =
+      Number(student.courseFee) > 0
+        ? Number(student.courseFee)
+        : Number(course?.price || 0);
+
+    if (coursefee > 0 && Number(amount) > coursefee) {
+      return res.status(400).json({
+        message: "Entered amount should not exceed Course Fee",
+      });
+    }
+
     student.installments.push({
       courseId,
       installmentNumber,
-      amount,
+      amount: Number(amount),
       dueDate,
-      paidAmount: amount,
+      paidAmount: Number(amount),
+      paidDate: paymentDate || dueDate || new Date(),
+      paymentMethod: paymentMethod || "CASH",
+      transactionId: transactionId || "",
       status: "PAID",
       notes: notes || "",
     });
@@ -121,7 +129,7 @@ export const getStudentInstallments = async (req, res) => {
       _id: studentId,
       companyId,
       isDeleted: false,
-    }).select("installments");
+    }).select("installments courseFee");
 
     if (!student) {
       return res.status(404).json({
@@ -157,8 +165,13 @@ export const getStudentInstallments = async (req, res) => {
     // 2. Calculate payment summary
     // --------------------------------
 
-const course = await Course.findById(courseId);
-const courseFee = course?.price;
+const course = mongoose.Types.ObjectId.isValid(courseId)
+  ? await Course.findById(courseId)
+  : null;
+const courseFee =
+  Number(student.courseFee) > 0
+    ? Number(student.courseFee)
+    : Number(course?.price || 0);
 const totalPaid = installments.reduce(
   (total, item) => {
     console.log("itemssssss", item,total);
